@@ -1,9 +1,10 @@
 name: Keep demo awake
 
 # The free Supabase project pauses after about a week with no database
-# activity, and then the live demo shows "db: unreachable". /api/health runs
-# SELECT 1, so hitting it daily counts as activity. A failed run also emails
-# the repo owner, which makes this a free uptime check.
+# activity, and then the live demo shows "db: unreachable". The pooler SELECT 1
+# from /api/health did not stop the Dec 2026 pause, so the first step sends a
+# request through Supabase's own REST API as well. A failed run emails the repo
+# owner, which makes this a free uptime check.
 
 on:
   schedule:
@@ -14,6 +15,17 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
+      - name: Query Supabase through its own REST API
+        env:
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          # The tables have no anon grants, so PostgREST answers 42501 from Postgres itself.
+          # That still counts as a database request; a paused or dead project gives another error.
+          body=$(curl -s -m 60 -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
+            "https://dnecjoxxhvlufflezmbf.supabase.co/rest/v1/User?select=id&limit=1")
+          echo "$body" | cut -c1-120
+          echo "$body" | grep -Eq '^\[|"code":"42501"' && exit 0
+          echo "Supabase REST API did not reach Postgres" && exit 1
       - name: Hit the health check through the live site
         run: |
           for i in 1 2 3; do
